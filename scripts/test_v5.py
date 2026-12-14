@@ -264,9 +264,10 @@ class Sources(unittest.TestCase):
     def test_policy_renewal_from_suspended(self):
         clean = dict(schema=5, suspended=True, checked='2026-12-14T16:00:00+00:00', items={}, changes=[])
         raw_ev = json.dumps(clean).encode()
+        head_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
         manifest = dict(
             schema=5,
-            release='0' * 40,
+            release=head_sha,
             policy='0' * 64,
             source=None,
             checked=clean['checked'],
