@@ -1,0 +1,202 @@
+{
+  "reviewed": "2026-12-14",
+  "reviewBy": "2027-03-14",
+  "unknown": "disabled",
+  "sources": [
+    {
+      "id": "registrai",
+      "owner": "Registrai",
+      "decision": "allowed",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "1ef06ad3f7cfc74a80b9b6ead8724bee903e962b",
+      "allowedHosts": [
+        "raw.githubusercontent.com",
+        "api.github.com"
+      ],
+      "allowedPaths": [
+        "LICENSE",
+        "README.md",
+        "scripts/lib.mjs",
+        "scripts/refresh.mjs",
+        "data/ecosystem.json",
+        "data/arc-numbers.json",
+        "data/arc-daily.csv"
+      ],
+      "base": "https://raw.githubusercontent.com/registrai-multichain/arc-ecosystem/{sha}/",
+      "head": "https://api.github.com/repos/registrai-multichain/arc-ecosystem/commits/HEAD",
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "operations": [
+        "access",
+        "local analysis",
+        "aggregate",
+        "derive",
+        "display",
+        "download",
+        "commercial reuse with attribution"
+      ],
+      "attribution": "Registrai, Arc ecosystem data, builder.registrai.cc, CC BY 4.0",
+      "terms": "Split-pin lock: LICENSE, scripts/lib.mjs, and scripts/refresh.mjs require exact full-file SHA-256; README.md requires exact SHA-256 of its normalized text/license body (only the 4 auto-generated daily count/date lines may vary). Any text, license, or script change fails closed to suspended tools-only mode without stale fallback. Only two third-party aggregates are separately reserved and excluded.",
+      "evidence": {
+        "LICENSE": "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
+        "README.md": "71ed0a9f3f4289fc8dee9067c05cf61c5e4bd9a20677e0a31d1239425fba9b75",
+        "scripts/lib.mjs": "b3862cbeba39259126f45c474e47be7c2e64649905ef4f2ff09769dd5cce1baa",
+        "scripts/refresh.mjs": "afc64ecff6ef562f6d3cf40ed1630e3fe3a8ed8e25139d8e6dd88f096d8f9670"
+      },
+      "readmeNormalizedSha256": "e3ff17c4cf42f12a63df92a36a635e11deac61728ba6eda6d6cf0aea5ed2aab9",
+      "fields": {
+        "data/ecosystem.json": [
+          "slug",
+          "name",
+          "category",
+          "status",
+          "url",
+          "last_reviewed"
+        ],
+        "data/arc-numbers.json": [
+          "network.chain_id",
+          "network.block_height",
+          "network.block_time_s",
+          "network.as_of",
+          "stablecoins.usdc_supply",
+          "stablecoins.eurc_supply",
+          "stablecoins.as_of"
+        ],
+        "data/arc-daily.csv": [
+          "snapshot_date",
+          "usdc_supply",
+          "eurc_supply"
+        ]
+      },
+      "deny": [
+        "stablecoins.tvl_usd",
+        "stablecoins.all_stablecoins_usd",
+        "tvl_usd",
+        "all_stablecoins_usd",
+        "data/apps-7d.json",
+        "description",
+        "logos",
+        "social accounts",
+        "unverified addresses",
+        "other unlisted fields"
+      ],
+      "timestamps": "network and stablecoins as_of independently 48h, snapshot_date UTC 48h, updated and last_reviewed 30 days",
+      "budget": "daily at 05:23 UTC: 1 HEAD check; 0 data reads if upstream SHA unchanged, else up to 7 reads + 2 retries/read",
+      "cost": 0
+    },
+    {
+      "id": "registrai-apps-7d",
+      "owner": "Registrai",
+      "decision": "disabled",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "1ef06ad3f7cfc74a80b9b6ead8724bee903e962b",
+      "allowedHosts": [],
+      "allowedPaths": [],
+      "license": "https://creativecommons.org/licenses/by/4.0/",
+      "terms": "Observation window ended 2026-11-25 13:00 UTC (stale). Kept disabled under stale policy; not revenue or unique users.",
+      "evidence": "https://builder.registrai.cc/methodology/",
+      "fields": {},
+      "deny": [
+        "all"
+      ],
+      "operations": [],
+      "attribution": "Registrai, builder.registrai.cc",
+      "timestamps": "window ended 2026-11-25T13:00:00Z",
+      "budget": "0 requests",
+      "cost": 0
+    },
+    {
+      "id": "circle",
+      "owner": "Circle",
+      "decision": "disabled-rights",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "terms-2026-05-11",
+      "allowedHosts": [],
+      "allowedPaths": [],
+      "license": "https://agents.circle.com/terms-of-use",
+      "terms": "Circle Agent Platform Terms of Use (May 11, 2026), Section 15. No registry/discovery catalog ingestion, derived index, cached prices or redistribution.",
+      "evidence": "https://agents.circle.com/terms-of-use",
+      "fields": {},
+      "deny": [
+        "all catalog, discovery, price, and metadata records"
+      ],
+      "operations": [
+        "reference link"
+      ],
+      "attribution": "Original short commentary and outbound official links only",
+      "timestamps": "manual reference review 2026-12-14",
+      "budget": "0 requests",
+      "cost": 0
+    },
+    {
+      "id": "arcbounty",
+      "owner": "ArcBounty",
+      "decision": "disabled-rights",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "docs-2026-12-14",
+      "allowedHosts": [],
+      "allowedPaths": [],
+      "license": "https://www.arcbounty.app/developers",
+      "terms": "MIT contracts and client tools documented; API record reuse license not confirmed. All API ingestion disabled.",
+      "evidence": "https://www.arcbounty.app/developers",
+      "fields": {},
+      "deny": [
+        "all jobs, stats, and worker API records"
+      ],
+      "operations": [
+        "reference link"
+      ],
+      "attribution": "Original short commentary and outbound official links only",
+      "timestamps": "manual reference review 2026-12-14",
+      "budget": "0 requests",
+      "cost": 0
+    },
+    {
+      "id": "tanod",
+      "owner": "Tanod",
+      "decision": "disabled-rights",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "weekly-2026-W50",
+      "allowedHosts": [],
+      "allowedPaths": [],
+      "license": "https://tanod.dev/agents/",
+      "terms": "Underlying discovery data rights vary and per-record data is paid. Reference only; no ingestion or scraping.",
+      "evidence": "https://tanod.dev/reports/weekly/2026-W50.html",
+      "fields": {},
+      "deny": [
+        "all discovery records and weekly report imports"
+      ],
+      "operations": [],
+      "attribution": "Competitor research reference only",
+      "timestamps": "manual reference review 2026-12-14",
+      "budget": "0 requests",
+      "cost": 0
+    },
+    {
+      "id": "arc-rpc",
+      "owner": "Arc / public RPC endpoints",
+      "decision": "disabled",
+      "reviewed": "2026-12-14",
+      "reviewBy": "2027-03-14",
+      "pin": "docs-arc-io-2026-12-14",
+      "allowedHosts": [],
+      "allowedPaths": [],
+      "license": "https://docs.arc.io/arc/references/connect-to-arc",
+      "terms": "Phase 0 ToS audit (2026-12-14): docs.arc.io documents rpc.mainnet.arc.io (5042) and rpc.testnet.arc.io (5042002) under shared global rate limits and Arc Terms of Service, without explicit unambiguous permission to cache and publicly redistribute CI RPC responses. Kept fail-closed disabled (0 CI and 0 browser RPC calls).",
+      "evidence": "https://docs.arc.io/arc/references/connect-to-arc",
+      "fields": {},
+      "deny": [
+        "all live and cached RPC calls"
+      ],
+      "operations": [],
+      "attribution": "Official docs reference only (mainnet 5042, testnet 5042002)",
+      "timestamps": "manual ToS review 2026-12-14",
+      "budget": "0 requests",
+      "cost": 0
+    }
+  ]
+}

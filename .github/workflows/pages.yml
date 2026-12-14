@@ -1,0 +1,102 @@
+name: Earnerer Studio review and release
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tools_only:
+        description: Publish only local tools and original references
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 5 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: earnerer-studio-${{ github.event.pull_request.number || 'pages' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Check regressions and locked test environment
+        run: |
+          python3 -m unittest discover -s scripts
+          python3 -m venv "$RUNNER_TEMP/earnerer-studio"
+          source "$RUNNER_TEMP/earnerer-studio/bin/activate"
+          echo "$VIRTUAL_ENV/bin" >> "$GITHUB_PATH"
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
+          python -m playwright install chromium --only-shell
+          npm ci --ignore-scripts --no-audit --no-fund
+      - name: Reconcile every release with verified published data
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          CLEAN: ${{ inputs.tools_only }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$CLEAN" = true ]; then python scripts/feed.py --clean
+          else python scripts/feed.py --published
+          fi
+      - name: Test the exact staged artifact
+        run: |
+          python scripts/build.py
+          python scripts/verify.py
+          sha256sum _site/manifest.json > "$RUNNER_TEMP/release.sha256"
+          python scripts/browser.py
+          python scripts/storage.py
+          python scripts/verify.py
+          sha256sum -c "$RUNNER_TEMP/release.sha256"
+      - if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9
+        with:
+          path: _site
+  cross_browser:
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Firefox and WebKit offline and HTTP interactions
+        run: |
+          sudo sh -c 'echo "Acquire::Retries \"3\";" > /etc/apt/apt.conf.d/80-retries'
+          python3 -m venv "$RUNNER_TEMP/earnerer-cross"
+          source "$RUNNER_TEMP/earnerer-cross/bin/activate"
+          python -m pip install --only-binary=:all: --require-hashes -r requirements.lock
+          python -m playwright install --with-deps firefox webkit
+          python scripts/build.py
+          python scripts/cross.py firefox webkit
+  publish:
+    needs: [verify, cross_browser]
+    if: always() && needs.verify.result == 'success' && (needs.cross_browser.result == 'success' || needs.cross_browser.result == 'skipped') && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Check branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.sha }}
+        run: test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = "$RELEASE"
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        id: deploy
