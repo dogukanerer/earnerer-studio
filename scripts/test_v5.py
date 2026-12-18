@@ -10,7 +10,7 @@ def plan(n=1):
 def js(cases):
     return json.loads(subprocess.check_output(['node', '-e', """const e=require('./engine.js');console.log(JSON.stringify(JSON.parse(require('fs').readFileSync(0,'utf8')).map(s=>{try{return e.estimate(s)}catch{return null}})))"""], input=json.dumps(cases).encode()))
 
-def raw(s, ver='earnerer-studio/5.1'):
+def raw(s, ver='earnerer-studio/6.0'):
     return json.dumps(dict(input=s, version=ver)).encode()
 
 class Economics(unittest.TestCase):
@@ -69,7 +69,7 @@ class Economics(unittest.TestCase):
         self.assertEqual([t['key'] for t in data], ['micro-payment-agent', 'verification-pipeline', 'bonded-task-run', 'settlement-batch'])
         for t in data:
             ev = t['ev']
-            self.assertEqual(ev['version'], 'earnerer-studio/5.1')
+            self.assertEqual(ev['version'], 'earnerer-studio/6.0')
             py_out = replay(json.dumps(ev).encode())
             self.same(ev['output'], py_out)
 
@@ -170,8 +170,8 @@ class Sources(unittest.TestCase):
 
     def test_approved(self):
         feed.validate(self.d)
-        self.assertEqual(len(self.d['items']), 127)
-        self.assertEqual(self.d['selected'], 127)
+        self.assertEqual(len(self.d['items']), 118)
+        self.assertEqual(self.d['selected'], 118)
         st = feed.status(self.d)
         self.assertEqual(st['fields']['daily']['status'], 'stale')
         self.assertEqual(st['attribution']['license'], 'https://creativecommons.org/licenses/by/4.0/')
@@ -279,11 +279,11 @@ class Sources(unittest.TestCase):
 
     def test_upstream_growth_allowed_and_collapse_blocked(self):
         rows = [dict(a, slug=k) for k, a in self.d['items'].items()]
-        rows.extend(dict(slug='other_' + str(i), category='other', status='live') for i in range(170))
+        rows.extend(dict(slug='other_' + str(i), category='other', status='live') for i in range(179))
         extra = dict(slug='new-agent-x', name='New Agent X', category='ai-agents', status='announced', url='https://builder.registrai.cc/ecosystem/new-agent-x/', last_reviewed='2026-12-14')
         x = dict(entities=rows + [extra], count=len(rows) + 1, version=1, updated='2026-12-14')
         out = feed.project(x, self.d)
-        self.assertEqual(len(out), 128)
+        self.assertEqual(len(out), 119)
         self.assertIn('new-agent-x', out)
         collapsed = [r for r in rows if r['category'] != 'bridges']
         with self.assertRaises(ValueError):
@@ -291,7 +291,7 @@ class Sources(unittest.TestCase):
 
     def test_historical_correction_fail_closed(self):
         rows = [dict(a, slug=k) for k, a in self.d['items'].items()]
-        rows.extend(dict(slug='other_' + str(i), category='other', status='live') for i in range(170))
+        rows.extend(dict(slug='other_' + str(i), category='other', status='live') for i in range(179))
         eco = json.dumps(dict(entities=rows, count=len(rows), version=1, updated=self.d['updated'])).encode()
         num = json.dumps(dict(self.d['numbers'], version=1)).encode()
         mutated_daily = copy.deepcopy(self.d['daily'])

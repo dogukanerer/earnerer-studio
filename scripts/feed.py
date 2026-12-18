@@ -20,10 +20,50 @@ CATEGORY_FLOORS = {
     'developer-tools': 5,
     'payments': 35,
     'infrastructure': 20,
-    'wallets': 18,
+    'wallets': 15,
     'bridges': 10,
 }
+EXCLUDED_SLUGS = frozenset({
+    'defillama',
+    'coingecko',
+    'predictagent',
+    'sodex-bridge',
+    'binance-wallet',
+    'bitget-wallet',
+    'gate-web3',
+    'kucoin-web3',
+    'okx-wallet',
+    'backpack',
+    'polymarket',
+    'merkl',
+    'morpho',
+    'glassnode',
+    'tanod',
+    'arcbounty',
+    'usyc',
+})
+EXCLUDED_SUBSTRINGS = (
+    'polymarket', 'defillama', 'coingecko', 'merkl', 'morpho',
+    'arcbounty', 'tanod', 'glassnode', 'usyc', 'predictagent',
+    'sodex', 'binance', 'bitget', 'kucoin', 'okx', 'gate-web3',
+)
+MODIFICATIONS_NOTE = (
+    'Selected fields, filtered excluded third-party entries, translated labels, '
+    'status comparisons and native-unit differences. Independent, no endorsement or warranty. builder.registrai.cc'
+)
+LEGACY_MODIFICATIONS_NOTE = (
+    'Selected fields, translated labels, status comparisons and native-unit differences. '
+    'Independent, no endorsement or warranty. builder.registrai.cc'
+)
 fields, metrics, columns = reg['fields'].values()
+
+def is_excluded(slug, name=''):
+    s = (slug or '').lower()
+    n = (name or '').lower()
+    if s in EXCLUDED_SLUGS:
+        return True
+    blob = s + ' ' + n
+    return any(tok in blob for tok in EXCLUDED_SUBSTRINGS)
 
 class Rights(Exception): pass
 
@@ -109,16 +149,20 @@ def project(x, prev):
         k = a['slug']
         check(re.fullmatch('[a-z0-9_-]{1,100}', k) and k not in ids and a['status'] in ('announced', 'deployed', 'live') and type(a['category']) == str and a['category'].strip())
         ids.add(k)
-        if a['category'] not in APPROVED_CATEGORIES or k == 'defillama': continue
+        if a['category'] not in APPROVED_CATEGORIES or is_excluded(k, a.get('name', '')): continue
         row(k, a)
         check(a['last_reviewed'] >= prev.get('items', {}).get(k, {}).get('last_reviewed', ''))
         out[k] = {f: a[f] for f in fields if f != 'slug'}
     counts = category_counts(out)
     check(set(counts) == set(APPROVED_CATEGORIES))
+    prev_filtered = (
+        category_counts({k: v for k, v in prev['items'].items() if not is_excluded(k, v.get('name', ''))})
+        if prev.get('items') else prev.get('categoryCounts', {})
+    )
     for c, floor in CATEGORY_FLOORS.items():
         check(counts[c] >= floor)
-        if prev.get('categoryCounts', {}).get(c):
-            check(counts[c] >= int(prev['categoryCounts'][c] * 0.90))
+        if prev_filtered.get(c):
+            check(counts[c] >= int(prev_filtered[c] * 0.90))
     return out
 
 def amount(x):
@@ -152,7 +196,7 @@ def daily(raw):
     check(result)
     return result
 
-def attribution(sha, checked, updated, num, hist):
+def attribution(sha, checked, updated, num, hist, mods=MODIFICATIONS_NOTE):
     return dict(
         creator='Registrai',
         title='Arc ecosystem data',
@@ -166,7 +210,7 @@ def attribution(sha, checked, updated, num, hist):
             stablecoins=num['stablecoins']['as_of'],
             daily=hist[-1][0],
         ),
-        modifications='Selected fields, translated labels, status comparisons and native-unit differences. Independent, no endorsement or warranty. builder.registrai.cc',
+        modifications=mods,
     )
 
 def scope():
@@ -213,7 +257,7 @@ def terms(sha):
         raise Rights()
     return base
 
-def validate(d):
+def validate(d, allow_legacy=False):
     check(d['schema'] == 5)
     if d.get('suspended'):
         check(d == dict(schema=5, suspended=True, checked=d['checked'], items={}, changes=[]))
@@ -233,6 +277,8 @@ def validate(d):
     for k, a in d['items'].items():
         check(set(a) == set(fields[1:]))
         row(k, a)
+        if not allow_legacy:
+            check(not is_excluded(k, a['name']))
     check(numbers(dict(d['numbers'], version=1)) == d['numbers'])
     check(all(instant(v['as_of']) <= t for v in d['numbers'].values()))
     last = ''
@@ -242,7 +288,10 @@ def validate(d):
         amount(e)
         last = day
     check(last and len(d['daily']) <= 5000 and len(d['changes']) <= 2000)
-    check(d['attribution'] == attribution(d['sha'], d['checked'], d['updated'], d['numbers'], d['daily']))
+    valid_attrs = [attribution(d['sha'], d['checked'], d['updated'], d['numbers'], d['daily'], MODIFICATIONS_NOTE)]
+    if allow_legacy:
+        valid_attrs.append(attribution(d['sha'], d['checked'], d['updated'], d['numbers'], d['daily'], LEGACY_MODIFICATIONS_NOTE))
+    check(d['attribution'] in valid_attrs)
     for when, k, a, b in d['changes']:
         check(instant(when) <= t and re.fullmatch('[a-z0-9_-]{1,100}', k) and a != b and {a, b} <= {None, 'live', 'announced', 'deployed'})
 
@@ -290,10 +339,16 @@ def refresh(prev, sha, base=None):
     return d
 
 def sync(prev, sha):
-    """Idempotent split-pin sync: if prev is valid and upstream SHA is unchanged, perform 0 data downloads."""
+    """Idempotent split-pin sync: if prev is valid under V6 rules and upstream SHA is unchanged, perform 0 data downloads."""
     scope()
     check(re.fullmatch('[0-9a-f]{40}', sha))
-    if prev and not prev.get('suspended') and prev.get('sha') == sha:
+    if (
+        prev
+        and not prev.get('suspended')
+        and prev.get('sha') == sha
+        and not any(is_excluded(k, a.get('name', '')) for k, a in prev.get('items', {}).items())
+        and prev.get('attribution', {}).get('modifications') == MODIFICATIONS_NOTE
+    ):
         validate(prev)
         return prev, False
     base = terms(sha)
@@ -337,14 +392,14 @@ def previous(allow_bootstrap=False):
             import subprocess
             subprocess.run(['git', 'merge-base', '--is-ancestor', m['release'], 'HEAD'], check=True)
         return {}
-    validate(d)
+    validate(d, allow_legacy=True)
     check(m['source'] == d['sha'] and m['checked'] == d['checked'])
     if os.getenv('GITHUB_ACTIONS'):
         import subprocess
         subprocess.run(['git', 'merge-base', '--is-ancestor', m['release'], 'HEAD'], check=True)
     return d
 
-POLICY_HASH = '0bbc90958b7974b5425c5808db194e89cbe44838119c6b9a1424f36c12e9b214'
+POLICY_HASH = 'f312894084d2fd4f37ceb4e1edbb432ab4bb8aa1a01b19aff5a6a91c470a0392'
 
 if __name__ == '__main__':
     updated_flag = True

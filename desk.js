@@ -42,6 +42,9 @@ const prefix = "earnerer_studio_v5_",
     "applications",
     "quotes",
     "canvas",
+    "v6-gas",
+    "v6-batch",
+    "v6-preflight",
   ];
 const memory = new Map(),
   damaged = new Set();
@@ -97,11 +100,6 @@ const store = {
     }
   },
 };
-function csvSafe(val) {
-  let s = String(val ?? "");
-  if (/^[\s]*[=+\-@\t\r]/.test(s)) s = "'" + s;
-  return '"' + s.replaceAll('"', '""') + '"';
-}
 function checked(k, d, fn) {
   try {
     return fn(store.get(k, d));
@@ -147,23 +145,13 @@ const routes = [
     "closed",
   ],
   [
-    "sell",
-    "Circle Agent Marketplace",
-    "Sell a paid API",
-    "Ücretli API sat",
-    "List a useful endpoint and accept USDC per call; sales are not guaranteed.",
-    "Yararlı bir endpoint listele, çağrı başına USDC al; satış garantisi yok.",
-    "https://agents.circle.com/sell",
-    "route",
-  ],
-  [
-    "bounty",
-    "ArcBounty",
-    "Escrow-backed work",
-    "Escrow destekli işler",
-    "Complete tasks if available. Check the bond, deadline and eligibility.",
-    "Varsa görevleri tamamla; teminat, süre ve uygunluğu kontrol et.",
-    "https://arcbounty.app/",
+    "docs",
+    "Arc Developer Documentation",
+    "Official mainnet & protocol reference",
+    "Resmi mainnet ve protokol belgeleri",
+    "Verify live gas floor, EWMA cap, block limit, and precompile rules before deploy.",
+    "Yayın öncesi canlı gas tabanı, EWMA tavanı, blok limiti ve precompile kurallarını doğrulayın.",
+    "https://docs.arc.io/",
     "route",
   ],
   [
@@ -207,16 +195,6 @@ const routes = [
     "route",
   ],
   [
-    "erc",
-    "ArcBounty / ERC-8004",
-    "Agent reputation from accepted work",
-    "Onaylı işlerden agent itibarı",
-    "Reputation is not cash or an airdrop entitlement.",
-    "İtibar nakit veya airdrop hakkı değildir.",
-    "https://arcbounty.app/developers",
-    "route",
-  ],
-  [
     "gateway",
     "Circle Gateway",
     "Multi-chain payment integration",
@@ -249,6 +227,9 @@ const keys = [
   "today",
   "build",
   "tracker",
+  "gas",
+  "batch",
+  "preflight",
 ];
 const titles = [
   "Discover|Keşfet",
@@ -260,8 +241,11 @@ const titles = [
   "Changes|Değişimler",
   "Compare quotes|Teklif karşılaştır",
   "Today|Bugün",
-  "Build|Üret",
+  "Build & Units|Üret ve Birimler",
   "Applications|Başvurular",
+  "Gas Envelope|Gas Zarfı",
+  "Batch Payout|Toplu Ödeme",
+  "Preflight Audit|Uyumluluk Denetimi",
 ];
 const L = (s) => s.split("|")[lang === "tr" ? 1 : 0] ?? s;
 let lang = store.get("ea-lang", "en") === "tr" ? "tr" : "en";
@@ -322,7 +306,61 @@ let book = checked("quotes", [], (x) => list(x, 80, quoteSchema)),
   applications = checked("applications", [], (x) =>
     list(x, 100, applicationSchema),
   ),
-  canvas = checked("canvas", {}, canvasSchema);
+  canvas = checked("canvas", {}, canvasSchema),
+  v6Gas = checked("v6-gas", structuredClone(ARC_GAS_DEFAULTS), (x) => {
+    gasEnvelope(x);
+    return x;
+  }),
+  v6Batch = checked("v6-batch", structuredClone(ARC_BATCH_DEFAULTS), (x) => {
+    batchPayout(x);
+    return x;
+  }),
+  v6Preflight = checked(
+    "v6-preflight",
+    structuredClone(ARC_PREFLIGHT_DEFAULTS),
+    (x) => {
+      preflightAudit(x);
+      return x;
+    },
+  );
+let lastCopiedSummary = "",
+  lastScenarioUrl = "";
+function copyText(text, okMsg) {
+  lastCopiedSummary = text;
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+    navigator.clipboard.writeText(text).then(
+      () => inform(okMsg),
+      () => inform(okMsg),
+    );
+  } else {
+    inform(okMsg);
+  }
+}
+function sharePermalink(v, st) {
+  const hash = encodePermalink(v, st);
+  const fullUrl = location.href.split("#")[0] + hash;
+  lastScenarioUrl = fullUrl;
+  try {
+    history.replaceState(null, "", hash);
+  } catch {}
+  copyText(
+    fullUrl,
+    "Scenario link copied to clipboard|Senaryo bağlantısı panoya kopyalandı",
+  );
+  return fullUrl;
+}
+function baselineBanner(p) {
+  const box = el(p, "div", undefined, "baseline-bar");
+  el(box, "b", V6_BASELINE_NOTICE);
+  el(
+    box,
+    "div",
+    V6_DISCLAIMER +
+      (lang === "tr"
+        ? " · Yalnızca yerel deterministik mühendislik tahmin aracıdır — finansal veya hukuki tavsiye değildir."
+        : ""),
+  );
+}
 let main = $("content"),
   view;
 const el = (p, t, v, c) => {
@@ -971,6 +1009,14 @@ function planner(k) {
   );
   btn(acts, "CSV", () => {
     const ev = evidence(s);
+    const out = ev.output;
+    const summaryRows = [
+      ["metric", "low_usdc", "high_usdc"].map(csvSafe).join(","),
+      ["cost", out.cost[0], out.cost[1]].map(csvSafe).join(","),
+      ["profit", out.profit[0], out.profit[1]].map(csvSafe).join(","),
+      ["revenue", out.revenue, out.revenue].map(csvSafe).join(","),
+      ["upper_bound", out.upper, out.upper].map(csvSafe).join(","),
+    ];
     const metaRows = Object.entries(ev).map(
       ([key, val]) => csvSafe(key) + "," + csvSafe(JSON.stringify(val)),
     );
@@ -991,11 +1037,37 @@ function planner(k) {
     );
     download(
       "csv",
-      "field,json_value\r\n" +
+      summaryRows.join("\r\n") +
+        "\r\nfield,json_value\r\n" +
         metaRows.join("\r\n") +
         "\r\n" +
         stageRows.join("\r\n"),
     );
+  });
+  btn(acts, "Copy Scenario Link|Senaryo Bağlantısını Kopyala", () =>
+    sharePermalink(k, s),
+  );
+  btn(acts, "Copy Summary|Özeti Kopyala", () => {
+    try {
+      const r = estimate(s);
+      const summaryText = [
+        "Earnerer Studio V6 · " + (lab ? "Cost Lab" : "Workflow Studio"),
+        V6_BASELINE_NOTICE,
+        "Starts: " +
+          s.tasks +
+          " | Expected completions: " +
+          r.completed.toFixed(2) +
+          " | Cost: " +
+          r.cost.map((v) => v.toFixed(2)).join("–") +
+          " USDC | Profit: " +
+          r.profit.map((v) => v.toFixed(2)).join("–") +
+          " USDC",
+        V6_DISCLAIMER,
+      ].join("\n");
+      copyText(summaryText, "Summary copied to clipboard|Özet panoya kopyalandı");
+    } catch {
+      inform("Fix invalid inputs before copying.|Kopyalamadan önce geçersiz girdileri düzeltin.");
+    }
   });
   if (lab)
     btn(acts, "Use in workflow|Akışa aktar", () => {
@@ -1033,8 +1105,11 @@ function planner(k) {
   calc();
 }
 function render() {
-  view =
-    location.hash.slice(1) || new URLSearchParams(location.search).get("view");
+  const permalink = decodePermalink(location.hash, location.search);
+  const rawView =
+    permalink.view ||
+    location.hash.slice(1).split("?")[0] ||
+    new URLSearchParams(location.search).get("view");
   view =
     new Map([
       ["overview", "work"],
@@ -1048,8 +1123,28 @@ function render() {
       ["workspace", "saved"],
       ["applications", "tracker"],
       ["economics", "workflow"],
-    ]).get(view) || view;
+      ["arc-gas", "gas"],
+      ["gas-envelope", "gas"],
+      ["arc-batch", "batch"],
+      ["multicall", "batch"],
+      ["arc-preflight", "preflight"],
+    ]).get(rawView) || rawView;
   if (!keys.includes(view)) view = "today";
+  if (permalink.usedFallback) {
+    if (view === "gas") v6Gas = structuredClone(ARC_GAS_DEFAULTS);
+    if (view === "batch") v6Batch = structuredClone(ARC_BATCH_DEFAULTS);
+    if (view === "preflight") v6Preflight = structuredClone(ARC_PREFLIGHT_DEFAULTS);
+    $("warning").textContent = L(
+      "Invalid or unsafe URL parameters ignored; reset to safe defaults (local storage untouched).|Geçersiz veya güvenli olmayan URL parametreleri yoksayıldı; güvenli varsayılanlar yüklendi (yerel depolama korunmuştur).",
+    );
+  } else if (permalink.state) {
+    if (view === "gas") v6Gas = structuredClone(permalink.state);
+    else if (view === "batch") v6Batch = structuredClone(permalink.state);
+    else if (view === "preflight") v6Preflight = structuredClone(permalink.state);
+    else if (view === "workflow" || view === "lab") {
+      plans[view] = { ...plans[view], ...permalink.state };
+    }
+  }
   document.documentElement.lang = lang;
   $("lang").textContent = lang === "en" ? "TR" : "EN";
   $("lang").onclick = () => {
@@ -1080,7 +1175,7 @@ function render() {
     ["today", "Today|Bugün"],
     ["work", "Discover|Keşfet", "radar"],
     ["workflow", "Economics|Ekonomi", "lab", "market"],
-    ["build", "Build|Üret"],
+    ["build", "Build|Üret", "gas", "batch", "preflight"],
     ["saved", "Workspace|Çalışma alanı", "tracker"],
   ];
   for (const [k, label, ...others] of groups)
@@ -1100,7 +1195,7 @@ function render() {
     f,
     "span",
     L("Independent · no transactions|Bağımsız · işlem yapılmaz") +
-      " · Earnerer Studio V5.1",
+      " · Earnerer Studio V6",
   );
   if (view === "today") {
     today();
@@ -1110,6 +1205,7 @@ function render() {
   for (const group of [
     ["work", "radar"],
     ["lab", "workflow", "market"],
+    ["build", "gas", "batch", "preflight"],
     ["saved", "tracker"],
     ["sources", "changes"],
   ])
@@ -1119,7 +1215,7 @@ function render() {
     el(main, "h1", L("Builder routes|Geliştirici yolları"));
     note(
       main,
-      "Manual references · reviewed 14 Dec 2026. Confirm dates and eligibility with the provider. No guaranteed awards.|Manuel bağlantılar · 14 Aralık 2026. Tarih ve uygunluğu kaynağından kontrol edin. Ödül garantisi yoktur.",
+      "Manual references · reviewed 18 Dec 2026. Confirm dates and eligibility with the provider. No guaranteed awards.|Manuel bağlantılar · 18 Aralık 2026. Tarih ve uygunluğu kaynağından kontrol edin. Ödül garantisi yoktur.",
     );
     jump(main, "tracker");
     heading(main, "Programs and references|Programlar ve bağlantılar");
@@ -1128,6 +1224,9 @@ function render() {
   }
   el(main, "h1", L(titles[keys.indexOf(view)]));
   if (view === "build") return buildTools();
+  if (view === "gas") return gasEnvelopeView();
+  if (view === "batch") return batchPayoutView();
+  if (view === "preflight") return preflightView();
   if (view === "tracker") return tracker();
   if (view === "market") return comparePlans();
   if (view === "saved") workspace();
@@ -1203,15 +1302,18 @@ function render() {
     trust();
     note(
       main,
-      "Daily GitHub refresh · six selected categories. Reload reads the published version. Source statuses are not demand signals.|Günlük GitHub güncellemesi · seçili altı kategori. Yenileme yayımlanan sürümü okur. Kaynak durumları talebi göstermez.",
+      "Daily GitHub refresh · six selected categories with compliance filtering per CC BY 4.0 modification notice. Reload reads the published version. Source statuses are not demand signals.|Günlük GitHub güncellemesi · CC BY 4.0 değişiklik beyanıyla uyumlu filtreli altı kategori. Yenileme yayımlanan sürümü okur. Kaynak durumları talebi göstermez.",
     );
     note(
       main,
-      "Manual route review · 14 Dec 2026. Circle catalog and ArcBounty data disabled for rights. No payment or sign-in supported.|Manuel bağlantı incelemesi · 14 Aralık 2026. Circle ve ArcBounty verileri yayın hakları nedeniyle kapalı. Ödeme veya oturum açma desteklenmez.",
+      "Manual route review · 18 Dec 2026. Unverified third-party catalogs, RPC ingestion, and restricted venues remain fail-closed disabled. Zero wallet connection, signing, or financial advice.|Manuel bağlantı incelemesi · 18 Aralık 2026. Doğrulanmamış üçüncü taraf kataloglar, RPC çekimi ve kısıtlı platformlar fail-closed kapalıdır. Cüzdan bağlantısı, işlem imzalama veya yatırım tavsiyesi yoktur.",
     );
-    source(main, "https://agents.circle.com/terms-of-use", "Circle §15 ↗");
-    source(main, "https://www.arcbounty.app/developers", "ArcBounty ↗");
-    source(main, "https://www.arc.io/community", "Arc ↗");
+    source(
+      main,
+      "https://docs.arc.io/arc/references/connect-to-arc",
+      "Arc Docs ↗",
+    );
+    source(main, "https://www.arc.io/community", "Arc Community ↗");
     jump(main, "market");
   }
   if (view === "saved" || view === "market") {
@@ -1475,9 +1577,10 @@ function today() {
   heading(side, "Builder routes|Geliştirici yolları");
   note(
     side,
-    "Reviewed 14 Dec 2026 · deadlines unknown. Confirm eligibility at source.|14 Aralık 2026 incelemesi · son tarihler belirsiz. Uygunluğu kaynaktan doğrulayın.",
+    "Reviewed 18 Dec 2026 · deadlines unknown. Confirm eligibility at source.|18 Aralık 2026 incelemesi · son tarihler belirsiz. Uygunluğu kaynaktan doğrulayın.",
   );
-  for (const i of [0, 5]) source(side, routes[i][6], routes[i][1] + " ↗");
+  for (const r of routes.filter((x) => ["grant", "community", "docs"].includes(x[0])))
+    source(side, r[6], r[1] + " ↗");
   jump(side, "work");
   credit(main);
 }
@@ -1980,6 +2083,38 @@ function tracker() {
   });
 }
 function buildTools() {
+  baselineBanner(main);
+  heading(
+    main,
+    "Arc Mainnet Engineering Suite|Arc Mainnet Mühendislik Paketi",
+  );
+  const suite = el(main, "div", undefined, "suite-grid");
+  for (const [k, badge, title, desc] of [
+    [
+      "gas",
+      "Module A · BigInt|Modül A · BigInt",
+      "Arc Gas Envelope & Reserve|Arc Gas Zarfı ve Rezerv",
+      "Exact 18d/6d BigInt gas budgets (20 Gwei floor to 20,000 Gwei EWMA ceiling) & minimum USDC reserve.|20 Gwei tabanından 20.000 Gwei EWMA tavanına kesin 18d/6d BigInt gas bütçesi ve minimum USDC rezervi.",
+    ],
+    [
+      "batch",
+      "Module B · Multicall3From|Modül B · Multicall3From",
+      "Batch Payout & Failure Policy|Toplu Ödeme ve Hata Politikası",
+      "Auto-chunked batches vs individual txs, Memo gas overhead, and atomic vs partial revert cost.|Otomatik bölünmüş batch vs tekil işlem, Memo gas yükü ve atomik vs kısmi revert maliyeti.",
+    ],
+    [
+      "preflight",
+      "Module C · Compatibility|Modül C · Uyumluluk",
+      "Arc Mainnet Preflight Audit|Arc Mainnet Uyumluluk Denetimi",
+      "Deterministic PASS/WARN/BLOCKER audit for CallFrom SCA, aggregate3Value, 18d/6d dust & indexer double-count.|CallFrom SCA, aggregate3Value, 18d/6d toz ve indexer çift sayım tuzakları için deterministik denetim.",
+    ],
+  ]) {
+    const card = el(suite, "div", undefined, "suite-card");
+    tag(card, badge);
+    el(card, "h3", L(title));
+    el(card, "p", L(desc));
+    btn(card, "Open module|Modülü aç", () => go(k), "primary");
+  }
   const g = el(main, "div", undefined, "split"),
     p = el(g, "div"),
     side = el(g, "aside");
@@ -2300,5 +2435,573 @@ function buildTools() {
     side,
     "Expenses always apply. The bond is returned when paid. Only unpaid work risks loss.|Giderler her durumda uygulanır. Ödeme alındığında teminat iade edilir. Yalnız ödenmeyen işte kayıp riski vardır.",
   );
+}
+function gasEnvelopeView() {
+  baselineBanner(main);
+  const s = v6Gas;
+  const topBar = el(main, "div", undefined, "tools");
+  btn(topBar, "Reset Arc baseline|Arc önayarını sıfırla", () => {
+    v6Gas = structuredClone(ARC_GAS_DEFAULTS);
+    store.set("v6-gas", v6Gas);
+    render();
+    inform("Arc baseline restored|Arc önayarı yüklendi");
+  });
+  btn(topBar, "Copy Scenario Link|Senaryo Bağlantısını Kopyala", () =>
+    sharePermalink("gas", s),
+  );
+  let lastResult = null;
+  btn(topBar, "Copy Summary|Özeti Kopyala", () => {
+    if (!lastResult) return inform("Fix invalid inputs first.|Önce geçersiz girdileri düzeltin.");
+    const r = lastResult;
+    const text = [
+      "Earnerer Studio V6 · Arc Gas Envelope & USDC Reserve",
+      r.notice,
+      "Tx Type: " + r.input.txType + " | Gas Limit: " + r.input.gasLimit + " | Count: " + r.input.txCount,
+      "Normal (" + r.tiers.normal.gwei + " Gwei) per tx: " + r.tiers.normal.perTxGas.usdc + " USDC",
+      "Ceiling (" + r.tiers.ceiling.gwei + " Gwei) period gas: " + r.tiers.ceiling.periodGas.usdc + " USDC",
+      "Minimum Guaranteed USDC Reserve (18d): " + r.worstCaseReserve.period.usdc + " USDC (wei: " + r.worstCaseReserve.period.wei18 + ", ERC-20 6d ceil: " + r.worstCaseReserve.period.erc20Ceil + ")",
+      "Warnings: " + (r.warnings.length ? r.warnings.join(", ") : "None"),
+      r.disclaimer,
+    ].join("\n");
+    copyText(text, "Gas Envelope summary copied|Gas Zarfı özeti kopyalandı");
+  });
+  btn(topBar, "Export JSON|JSON İndir", () => {
+    if (!lastResult) return;
+    download("json", JSON.stringify(lastResult, null, 2), "arc-gas-envelope");
+  });
+  btn(topBar, "Export CSV|CSV İndir", () => {
+    if (!lastResult) return;
+    const r = lastResult;
+    const rows = [
+      ["tier", "gwei", "per_tx_gas_usdc", "period_gas_usdc", "period_outlay_usdc", "min_reserve_usdc", "min_reserve_wei18", "min_reserve_erc20_ceil6"].map(csvSafe).join(","),
+      ...["normal", "busy", "ceiling"].map((k) => {
+        const t = r.tiers[k];
+        return [
+          k,
+          t.gwei,
+          t.perTxGas.usdc,
+          t.periodGas.usdc,
+          t.periodOutlay.usdc,
+          t.periodMinReserve.usdc,
+          t.periodMinReserve.wei18,
+          t.periodMinReserve.erc20Ceil,
+        ]
+          .map(csvSafe)
+          .join(",");
+      }),
+    ];
+    download("csv", rows.join("\r\n"), "arc-gas-envelope");
+  });
+
+  const g = el(main, "div", undefined, "split"),
+    form = el(g, "div"),
+    side = el(g, "aside"),
+    out = el(side, "div"),
+    matrixWrap = el(main, "div", undefined, "analysis");
+  out.setAttribute("aria-live", "polite");
+
+  heading(form, "Transaction & protocol parameters|İşlem ve protokol parametreleri");
+  const f1 = el(form, "div", undefined, "fields");
+  let gasLimitInput;
+  field(
+    f1,
+    "Transaction preset|İşlem önayarı",
+    s,
+    "txType",
+    () => {
+      const preset = ARC_TX_PRESETS[s.txType];
+      if (preset !== null) {
+        s.gasLimit = String(preset);
+        if (gasLimitInput) gasLimitInput.value = s.gasLimit;
+      }
+      recalc(true);
+    },
+    "select",
+    [
+      ["native_transfer", "Native USDC transfer (21,000)|Yerel USDC transfer (21.000)"],
+      ["erc20_transfer", "ERC-20 USDC transfer (50,000 ≈ $0.001)|ERC-20 USDC transfer (50.000 ≈ $0,001)"],
+      ["memo_call", "Memo.memo call (75,000)|Memo.memo çağrısı (75.000)"],
+      ["multicall3_batch", "Multicall3From batch (450,000)|Multicall3From toplu (450.000)"],
+      ["custom", "Custom gas limit|Özel gas limiti"],
+    ],
+  );
+  gasLimitInput = field(f1, "Gas limit (units)|Gas limiti (birim)", s, "gasLimit", () => {
+    s.txType = "custom";
+    recalc(true);
+  }, "text");
+  gasLimitInput.inputMode = "numeric";
+  field(f1, "Period tx count|Dönemlik işlem adedi", s, "txCount", () => recalc(true), "text").inputMode = "numeric";
+  field(f1, "Transfer USDC / tx|İşlem başı transfer USDC", s, "transferUsdc", () => recalc(true), "text").inputMode = "decimal";
+
+  heading(form, "Arc gas price envelope & limits (editable)|Arc gas fiyat zarfı ve sınırlar (düzenlenebilir)");
+  const f2 = el(form, "div", undefined, "fields");
+  for (const [k, label] of [
+    ["normalGwei", "Normal gas (Gwei)|Normal gas (Gwei)"],
+    ["busyGwei", "Busy gas (Gwei)|Yoğun gas (Gwei)"],
+    ["ceilingGwei", "EWMA ceiling (Gwei)|EWMA tavanı (Gwei)"],
+    ["bufferMult", "Safety buffer (1.0–10.0×)|Tampon katsayısı (1.0–10.0×)"],
+    ["floorGwei", "Protocol gas floor (Gwei)|Protokol tabanı (Gwei)"],
+    ["blockGasLimit", "Block gas limit|Blok gas limiti"],
+  ]) {
+    const inp = field(f2, label, s, k, () => recalc(true), "text");
+    inp.inputMode = "decimal";
+  }
+
+  const warnText = {
+    UNDERPRICED_NORMAL:
+      "Normal gas price is below the protocol floor (< 20 Gwei) — transaction risks underpriced rejection.|Normal gas fiyatı protokol tabanının (< 20 Gwei) altında — işlem underpriced hatasıyla reddedilebilir.",
+    UNDERPRICED_BUSY:
+      "Busy gas price is below the protocol floor (< 20 Gwei) — underpriced risk.|Yoğun gas fiyatı protokol tabanının (< 20 Gwei) altında — underpriced riski.",
+    UNDERPRICED_CEILING:
+      "Ceiling gas price is below the protocol floor (< 20 Gwei) — underpriced risk.|Tavan gas fiyatı protokol tabanının (< 20 Gwei) altında — underpriced riski.",
+    EXCEEDS_BLOCK_GAS_LIMIT:
+      "Single transaction gas limit exceeds the block gas limit (> 30,000,000 gas/block) — cannot fit in one block.|Tekil işlem gas limiti blok gas limitini (> 30.000.000 gas/blok) aşıyor — tek bloğa sığmaz.",
+    SUB_MICRO_TRUNCATION:
+      "Sub-micro remainder detected: 6-decimal ERC-20 balance views truncate the lowest 12 decimals; use ERC-20 ceiling units when funding.|Mikro-altı kalan saptandı: 6-ondalık ERC-20 görünümleri son 12 basamağı keser; fonlamada yukarı yuvarlanmış 6d değeri kullanın.",
+  };
+
+  function recalc(persist = false) {
+    out.replaceChildren();
+    matrixWrap.replaceChildren();
+    let r;
+    try {
+      r = gasEnvelope(s);
+    } catch {
+      lastResult = null;
+      note(
+        out,
+        "Check numeric formats, buffer range (1.0–10.0), and unsigned bounds.|Sayı biçimlerini, tampon aralığını (1.0–10.0) ve negatif olmayan sınırları kontrol edin.",
+      );
+      return;
+    }
+    lastResult = r;
+    if (persist) store.set("v6-gas", s);
+
+    tag(out, "Minimum Guaranteed USDC Reserve|Minimum Garanti USDC Rezervi");
+    el(out, "strong", r.worstCaseReserve.period.usdc + " USDC");
+    note(
+      out,
+      "Prevents insufficient funds for gas * price + value at worst-case tier (" +
+        r.tiers[r.worstTierKey].gwei +
+        " Gwei × " +
+        r.input.bufferMult +
+        "× buffer).|Tavan senaryosunda (" +
+        r.tiers[r.worstTierKey].gwei +
+        " Gwei × " +
+        r.input.bufferMult +
+        "× tampon) insufficient funds for gas * price + value hatasını önler.",
+    );
+    const kv = el(out, "div", undefined, "conv-out");
+    for (const [label, val] of [
+      ["Reserve · Native 18d (wei)|Rezerv · Yerel 18d (wei)", r.worstCaseReserve.period.wei18],
+      ["Reserve · ERC-20 6d (ceil)|Rezerv · ERC-20 6d (tavan)", r.worstCaseReserve.period.erc20Ceil],
+      ["Per-tx worst reserve|İşlem başı tavan rezerv", r.worstCaseReserve.perTx.usdc + " USDC"],
+      ["Normal per-tx gas|Normal işlem başı gas", r.tiers.normal.perTxGas.usdc + " USDC"],
+    ]) {
+      const l = el(kv, "div", undefined, "line");
+      el(l, "b", L(label));
+      el(l, "span", val);
+    }
+    for (const w of r.warnings) {
+      const isBlocker = w === "EXCEEDS_BLOCK_GAS_LIMIT" || w.startsWith("UNDERPRICED_");
+      el(out, "div", L(warnText[w] || w), isBlocker ? "blocker-box" : "warn-box");
+    }
+
+    const box = el(matrixWrap, "section", undefined, "card-box");
+    tag(box, "2D Gas Envelope Budget Matrix · Exact BigInt|2B Gas Zarfı Bütçe Matrisi · Tam BigInt");
+    heading(box, "Normal / Busy / EWMA Ceiling (20,000 Gwei)|Normal / Yoğun / EWMA Tavanı (20.000 Gwei)");
+    const tw = el(box, "div", undefined, "table-wrap");
+    tw.tabIndex = 0;
+    tw.setAttribute("role", "region");
+    tw.setAttribute("aria-label", L("Arc gas envelope budget matrix|Arc gas zarfı bütçe matrisi"));
+    const tbl = el(tw, "table", undefined, "matrix");
+    const hr = el(el(tbl, "thead"), "tr");
+    for (const col of [
+      "Scenario|Senaryo",
+      "Gas Price|Gas Fiyatı",
+      "Per-Tx Gas (18d USDC)|İşlem Başı Gas (18d)",
+      "Period Gas (18d USDC)|Dönem Gas (18d)",
+      "Period Gas (6d ERC-20 ceil)|Dönem Gas (6d tavan)",
+      "Period Gas + Transfer|Dönem Gas + Transfer",
+      "Min Reserve w/ Buffer|Tamponlu Min Rezerv",
+    ]) {
+      el(hr, "th", L(col)).scope = "col";
+    }
+    const tb = el(tbl, "tbody");
+    for (const [key, label] of [
+      ["normal", "Normal|Normal"],
+      ["busy", "Busy|Yoğun"],
+      ["ceiling", "EWMA Ceiling|EWMA Tavan"],
+    ]) {
+      const t = r.tiers[key];
+      const tr = el(tb, "tr");
+      el(tr, "th", L(label)).scope = "row";
+      el(tr, "td", t.gwei + " Gwei");
+      el(tr, "td", t.perTxGas.usdc, "mono-val");
+      el(tr, "td", t.periodGas.usdc, "mono-val");
+      el(tr, "td", t.periodGas.erc20Ceil, "mono-val");
+      el(tr, "td", t.periodOutlay.usdc, "mono-val");
+      const lastCell = el(tr, "td", t.periodMinReserve.usdc, "mono-val");
+      if (key === r.worstTierKey) lastCell.className = "base-cell mono-val";
+    }
+  }
+  recalc();
+}
+
+function batchPayoutView() {
+  baselineBanner(main);
+  const s = v6Batch;
+  const topBar = el(main, "div", undefined, "tools");
+  btn(topBar, "Reset batch baseline|Toplu ödeme önayarını sıfırla", () => {
+    v6Batch = structuredClone(ARC_BATCH_DEFAULTS);
+    store.set("v6-batch", v6Batch);
+    render();
+    inform("Batch baseline restored|Toplu ödeme önayarı yüklendi");
+  });
+  btn(topBar, "Copy Scenario Link|Senaryo Bağlantısını Kopyala", () =>
+    sharePermalink("batch", s),
+  );
+  let lastResult = null;
+  btn(topBar, "Copy Summary|Özeti Kopyala", () => {
+    if (!lastResult || !lastResult.feasible)
+      return inform("Fix infeasible or invalid inputs first.|Önce geçersiz/sığmayan girdileri düzeltin.");
+    const r = lastResult;
+    const text = [
+      "Earnerer Studio V6 · Multicall3From Batch Payout & Failure Policy",
+      r.notice,
+      "Recipients: " + r.individual.txCount + " | Batches: " + r.batched.batchCount + " (max " + r.batched.maxRecipientsPerBatch + "/batch)",
+      "Individual total: " + r.individual.totalGas + " gas (" + r.individual.cost.usdc + " USDC, " + r.individual.blocks + " blocks)",
+      "Batched total: " + r.batched.totalGas + " gas (" + r.batched.cost.usdc + " USDC, " + r.batched.blocks + " blocks)",
+      "Savings: " + r.savings.gasSaved + " gas (" + r.savings.savingsPct + "%)",
+      "Failure (" + r.failurePolicy.failedRecipients + " bad addr): atomic effective " + r.failurePolicy.atomic.totalEffectiveGas + " gas vs partial first-pass " + r.failurePolicy.partial.totalGasFirstPass + " gas (+reconcile " + r.failurePolicy.partial.reconcileGas + " gas)",
+      r.disclaimer,
+    ].join("\n");
+    copyText(text, "Batch Payout summary copied|Toplu Ödeme özeti kopyalandı");
+  });
+  btn(topBar, "Export JSON|JSON İndir", () => {
+    if (!lastResult) return;
+    download("json", JSON.stringify(lastResult, null, 2), "arc-batch-payout");
+  });
+  btn(topBar, "Export CSV|CSV İndir", () => {
+    if (!lastResult || !lastResult.feasible) return;
+    const r = lastResult;
+    const rows = [
+      ["mode", "tx_or_batch_count", "total_gas", "cost_usdc", "blocks"].map(csvSafe).join(","),
+      ["individual", r.individual.txCount, r.individual.totalGas, r.individual.cost.usdc, r.individual.blocks].map(csvSafe).join(","),
+      ["multicall3from_batched", r.batched.batchCount, r.batched.totalGas, r.batched.cost.usdc, r.batched.blocks].map(csvSafe).join(","),
+      ["savings_delta", "0", r.savings.gasSaved, r.savings.costSaved.usdc, r.savings.blocksSaved].map(csvSafe).join(","),
+      ["atomic_allowFailure_false_total", r.batched.batchCount, r.failurePolicy.atomic.totalEffectiveGas, r.failurePolicy.atomic.totalEffectiveCost.usdc, r.batched.blocks].map(csvSafe).join(","),
+      ["partial_allowFailure_true_reconcile", r.batched.batchCount, r.failurePolicy.partial.totalGasWithReconcile, r.failurePolicy.partial.totalCostWithReconcile.usdc, r.batched.blocks].map(csvSafe).join(","),
+    ];
+    download("csv", rows.join("\r\n"), "arc-batch-payout");
+  });
+
+  const g = el(main, "div", undefined, "split"),
+    form = el(g, "div"),
+    side = el(g, "aside"),
+    out = el(side, "div"),
+    analysis = el(main, "div", undefined, "analysis");
+  out.setAttribute("aria-live", "polite");
+
+  heading(form, "Batch payout & Memo configuration|Toplu ödeme ve Memo yapılandırması");
+  const f1 = el(form, "div", undefined, "fields");
+  for (const [k, label] of [
+    ["recipients", "Recipients (1–1,000)|Alıcı sayısı (1–1.000)"],
+    ["perRecipientGas", "Gas / recipient leg|Alıcı başı transfer gas"],
+    ["baseTxGas", "Base tx gas (21,000)|Sabit işlem gas (21.000)"],
+    ["multicallOverheadGas", "Multicall3From overhead|Multicall3From ek yükü"],
+    ["memoGas", "Memo.memo gas / leg|Alıcı başı Memo gas"],
+    ["blockGasLimit", "Block gas limit (≤30M)|Blok gas limiti (≤30M)"],
+    ["maxBlockGasPct", "Max block safety (%)|Blok güvenlik payı (%)"],
+    ["failedRecipients", "Blocked/zero addresses|Engelli/sıfır adres adedi"],
+  ]) {
+    field(f1, label, s, k, () => recalc(true), "number");
+  }
+  field(f1, "Gas price (Gwei)|Gas fiyatı (Gwei)", s, "gasPriceGwei", () => recalc(true), "text").inputMode = "decimal";
+
+  const checks = el(form, "div", undefined, "tools");
+  field(checks, "Attach Memo.memo per recipient|Her alıcıya Memo.memo ekle", s, "includeMemo", () => recalc(true), "checkbox");
+  field(checks, "allowFailure: true (partial success + reconcile)|allowFailure: true (kısmi başarı + uzlaştırma)", s, "allowFailure", () => recalc(true), "checkbox");
+
+  const warnText = {
+    UNDERPRICED_GAS_FLOOR:
+      "Gas price is below 20 Gwei protocol floor — batch transaction risks underpriced rejection.|Gas fiyatı 20 Gwei protokol tabanının altında — toplu işlem underpriced reddi riski taşır.",
+    EXCEEDS_ARC_BLOCK_LIMIT:
+      "Configured block gas limit exceeds Arc's 30,000,000 gas/block baseline.|Blok gas limiti Arc’ın 30.000.000 gas/blok tabanını aşıyor.",
+    BATCH_INFEASIBLE_BLOCK_LIMIT:
+      "Even a single recipient leg does not fit inside the safe block gas budget.|Tek bir alıcı adımı bile güvenli blok gas bütçesine sığmıyor.",
+    BATCH_NEGATIVE_SAVINGS:
+      "At this recipient count, Multicall3From fixed overhead exceeds base tx savings (negative gas savings).|Bu alıcı sayısında Multicall3From sabit yükü taban tasarrufunu aşıyor (negatif gas tasarrufu).",
+    ATOMIC_REVERT_RISK:
+      "allowFailure: false — a single blocked or zero address reverts its entire batch and wastes all attempted gas.|allowFailure: false — tek bir engelli/sıfır adres tüm batch’i revert eder ve harcanan gas’ı yakar.",
+  };
+
+  function recalc(persist = false) {
+    out.replaceChildren();
+    analysis.replaceChildren();
+    let r;
+    try {
+      r = batchPayout(s);
+    } catch {
+      lastResult = null;
+      note(
+        out,
+        "Check integer ranges (recipients 1–1,000, failed ≤ recipients, safety 10–100%).|Tam sayı aralıklarını kontrol edin (alıcı 1–1.000, hatalı ≤ alıcı, güvenlik %10–100).",
+      );
+      return;
+    }
+    lastResult = r;
+    if (persist) store.set("v6-batch", s);
+
+    if (!r.feasible) {
+      el(out, "div", L(warnText.BATCH_INFEASIBLE_BLOCK_LIMIT), "blocker-box");
+      return;
+    }
+
+    tag(out, "Gas savings vs N individual txs|N tekil işleme göre gas tasarrufu");
+    el(out, "strong", r.savings.savingsPct + "%");
+    const kv = el(out, "div", undefined, "conv-out");
+    for (const [label, val] of [
+      ["Auto-chunked batches (K)|Otomatik batch sayısı (K)", r.batched.batchCount + " (" + L("max |maks ") + r.batched.maxRecipientsPerBatch + L("/batch|/batch") + ")"],
+      ["Individual N tx cost|N tekil işlem maliyeti", r.individual.cost.usdc + " USDC"],
+      ["Batched K tx cost|K toplu işlem maliyeti", r.batched.cost.usdc + " USDC"],
+      ["Cost saved|Maliyet farkı", r.savings.costSaved.usdc + " USDC"],
+      ["Safe gas / block|Güvenli gas / blok", r.safeBlockGas],
+    ]) {
+      const l = el(kv, "div", undefined, "line");
+      el(l, "b", L(label));
+      el(l, "span", val);
+    }
+    for (const w of r.warnings) {
+      el(out, "div", L(warnText[w] || w), w === "UNDERPRICED_GAS_FLOOR" ? "blocker-box" : "warn-box");
+    }
+
+    const cmpBox = el(analysis, "section", undefined, "card-box");
+    tag(cmpBox, "N Individual vs K Auto-Chunked Batches|N Tekil İşlem vs K Otomatik Bölünmüş Batch");
+    heading(cmpBox, "Throughput, gas & USDC comparison|Hacim, gas ve USDC karşılaştırması");
+    const tw1 = el(cmpBox, "div", undefined, "table-wrap");
+    tw1.tabIndex = 0;
+    tw1.setAttribute("role", "region");
+    tw1.setAttribute("aria-label", L("Batch vs individual comparison table|Toplu ve tekil işlem karşılaştırma tablosu"));
+    const t1 = el(tw1, "table", undefined, "matrix");
+    const hr1 = el(el(t1, "thead"), "tr");
+    for (const c of ["Strategy|Strateji", "Tx / Batch Count|İşlem / Batch", "Total Gas|Toplam Gas", "Exact Cost (18d USDC)|Kesin Maliyet (18d)", "Blocks|Blok Sayısı"])
+      el(hr1, "th", L(c)).scope = "col";
+    const tb1 = el(t1, "tbody");
+    for (const [lbl, cnt, gas, cost, blks, hi] of [
+      ["N Individual Txs|N Tekil İşlem", r.individual.txCount, r.individual.totalGas, r.individual.cost.usdc, r.individual.blocks, false],
+      ["K Multicall3From Batches|K Multicall3From Batch", r.batched.batchCount, r.batched.totalGas, r.batched.cost.usdc, r.batched.blocks, true],
+      ["Delta (Individual − Batch)|Fark (Tekil − Toplu)", "—", r.savings.gasSaved, r.savings.costSaved.usdc, r.savings.blocksSaved, false],
+    ]) {
+      const tr = el(tb1, "tr");
+      el(tr, "th", L(lbl)).scope = "row";
+      el(tr, "td", cnt);
+      el(tr, "td", gas, "mono-val");
+      el(tr, "td", cost, hi ? "base-cell mono-val" : "mono-val");
+      el(tr, "td", blks);
+    }
+
+    const fp = r.failurePolicy;
+    const fpBox = el(analysis, "section", undefined, "card-box");
+    tag(fpBox, "Failure Policy Simulation · allowFailure: false vs true|Hata Politikası Simülasyonu · allowFailure: false vs true");
+    heading(
+      fpBox,
+      "Impact of " + fp.failedRecipients + " blocked/zero recipient(s)|" + fp.failedRecipients + " engelli/sıfır alıcı adresi etkisi",
+    );
+    const tw2 = el(fpBox, "div", undefined, "table-wrap");
+    tw2.tabIndex = 0;
+    tw2.setAttribute("role", "region");
+    tw2.setAttribute("aria-label", L("Failure policy cost table|Hata politikası maliyet tablosu"));
+    const t2 = el(tw2, "table", undefined, "matrix");
+    const hr2 = el(el(t2, "thead"), "tr");
+    for (const c of [
+      "Policy|Politika",
+      "Delivered 1st Pass|İlk Turda İletilen",
+      "Reverted Recipients|Geri Alınan Alıcı",
+      "Retry / Reconcile Gas|Yeniden Gönderim Gas",
+      "Effective Total Gas|Efektif Toplam Gas",
+      "Effective Total USDC|Efektif Toplam USDC",
+    ])
+      el(hr2, "th", L(c)).scope = "col";
+    const tb2 = el(t2, "tbody");
+    const trA = el(tb2, "tr");
+    el(trA, "th", L("allowFailure: false (Atomic)|allowFailure: false (Atomik)")).scope = "row";
+    el(trA, "td", fp.atomic.deliveredFirstPass);
+    el(trA, "td", fp.atomic.revertedRecipients);
+    el(trA, "td", fp.atomic.resubmitGas, "mono-val");
+    el(trA, "td", fp.atomic.totalEffectiveGas, "mono-val");
+    el(trA, "td", fp.atomic.totalEffectiveCost.usdc, !s.allowFailure ? "base-cell mono-val" : "mono-val");
+
+    const trP = el(tb2, "tr");
+    el(trP, "th", L("allowFailure: true (Partial + Reconcile)|allowFailure: true (Kısmi + Uzlaştırma)")).scope = "row";
+    el(trP, "td", fp.partial.deliveredFirstPass);
+    el(trP, "td", "0");
+    el(trP, "td", fp.partial.reconcileGas, "mono-val");
+    el(trP, "td", fp.partial.totalGasWithReconcile, "mono-val");
+    el(trP, "td", fp.partial.totalCostWithReconcile.usdc, s.allowFailure ? "base-cell mono-val" : "mono-val");
+
+    note(
+      fpBox,
+      "Extra resubmit gas penalty of atomic rollback over partial reconciliation: " +
+        fp.atomicExtraGasOverPartial +
+        " gas (" +
+        fp.atomicExtraCostOverPartial.usdc +
+        " USDC).|Atomik geri almanın kısmi uzlaştırmaya kıyasla ek yeniden gönderim gas cezası: " +
+        fp.atomicExtraGasOverPartial +
+        " gas (" +
+        fp.atomicExtraCostOverPartial.usdc +
+        " USDC).",
+    );
+  }
+  recalc();
+}
+
+function preflightView() {
+  baselineBanner(main);
+  const s = v6Preflight;
+  const topBar = el(main, "div", undefined, "tools");
+  btn(topBar, "Reset to safe EOA baseline|Güvenli EOA önayarına dön", () => {
+    v6Preflight = structuredClone(ARC_PREFLIGHT_DEFAULTS);
+    store.set("v6-preflight", v6Preflight);
+    render();
+    inform("Preflight baseline restored|Uyumluluk önayarı yüklendi");
+  });
+  btn(topBar, "Copy Scenario Link|Senaryo Bağlantısını Kopyala", () =>
+    sharePermalink("preflight", s),
+  );
+  let lastReport = null;
+  btn(topBar, "Copy Summary|Özeti Kopyala", () => {
+    if (!lastReport) return;
+    const r = lastReport;
+    const text = [
+      "Earnerer Studio V6 · Arc Mainnet Preflight Audit",
+      r.notice,
+      "Overall: " + r.overall + " (BLOCKER: " + r.counts.blocker + ", WARN: " + r.counts.warn + ", PASS: " + r.counts.pass + ")",
+      ...r.checks.map((c) => "[" + c.status + "] " + c.id + ": " + L(c.title)),
+      r.disclaimer,
+    ].join("\n");
+    copyText(text, "Preflight summary copied|Uyumluluk özeti kopyalandı");
+  });
+  btn(
+    topBar,
+    "Download Preflight Report (.md)|Uyumluluk Raporu İndir (.md)",
+    () => {
+      if (!lastReport) return;
+      download(
+        "md",
+        preflightMarkdown(lastReport, lang),
+        "arc-mainnet-preflight-report",
+      );
+    },
+    "primary",
+  );
+  btn(
+    topBar,
+    "Download Preflight Report (.json)|Uyumluluk Raporu İndir (.json)",
+    () => {
+      if (!lastReport) return;
+      download(
+        "json",
+        JSON.stringify(lastReport, null, 2),
+        "arc-mainnet-preflight-report",
+      );
+    },
+  );
+
+  const g = el(main, "div", undefined, "split"),
+    form = el(g, "div"),
+    side = el(g, "aside"),
+    out = el(side, "div"),
+    checksWrap = el(main, "div", undefined, "analysis");
+  out.setAttribute("aria-live", "polite");
+
+  heading(form, "Target Arc Mainnet architecture choices|Hedef Arc Mainnet mimari seçimleri");
+  const f1 = el(form, "div", undefined, "fields");
+  field(f1, "Wallet / signer type|Cüzdan / imzalayan tipi", s, "walletType", () => recalc(true), "select", [
+    ["eoa", "EOA (Externally Owned Account)|EOA (Harici Sahip Hesabı)"],
+    ["erc4337_safe", "ERC-4337 / Safe Smart Account (SCA)|ERC-4337 / Safe Akıllı Hesap (SCA)"],
+  ]);
+  field(f1, "USDC balance read method|USDC bakiye okuma yöntemi", s, "balanceMethod", () => recalc(true), "select", [
+    ["native_18", "Native 18-dec (eth_getBalance)|Yerel 18-ondalık (eth_getBalance)"],
+    ["erc20_6", "ERC-20 6-dec (balanceOf only)|ERC-20 6-ondalık (yalnız balanceOf)"],
+    ["both_unreconciled", "Sum native 18d + ERC-20 6d|Yerel 18d + ERC-20 6d toplamı"],
+  ]);
+  field(f1, "Event indexer strategy|Event indexer stratejisi", s, "indexerStrategy", () => recalc(true), "select", [
+    ["filtered_single", "Filtered single canonical stream|Filtrelenmiş tek kanonik akış"],
+    ["unfiltered_both", "Unfiltered Native (18d) + ERC-20 (6d)|Filtresiz Yerel (18d) + ERC-20 (6d)"],
+    ["erc20_only", "ERC-20 Transfer logs only|Yalnız ERC-20 Transfer logları"],
+  ]);
+  field(f1, "maxFeePerGas strategy (Gwei)|maxFeePerGas stratejisi (Gwei)", s, "maxFeeGwei", () => recalc(true), "text").inputMode = "decimal";
+
+  const toggles = el(form, "div", undefined, "tools");
+  field(toggles, "Uses Memo.memo (CallFrom)|Memo.memo kullanımı (CallFrom)", s, "usesMemo", () => recalc(true), "checkbox");
+  field(toggles, "Uses Multicall3From|Multicall3From kullanımı", s, "usesMulticall3From", () => recalc(true), "checkbox");
+  field(toggles, "Calls aggregate3Value|aggregate3Value çağrısı", s, "usesAggregate3Value", () => recalc(true), "checkbox");
+  field(toggles, "Assumes WUSDC / separate ETH gas|WUSDC / ayrı ETH gas varsayımı", s, "assumesWusdcOrEth", () => recalc(true), "checkbox");
+
+  function recalc(persist = false) {
+    out.replaceChildren();
+    checksWrap.replaceChildren();
+    let r;
+    try {
+      r = preflightAudit(s);
+    } catch {
+      lastReport = null;
+      note(out, "Enter a valid non-negative Gwei value for maxFeePerGas.|maxFeePerGas için geçerli negatif olmayan bir Gwei değeri girin.");
+      return;
+    }
+    lastReport = r;
+    if (persist) store.set("v6-preflight", s);
+
+    tag(out, "Preflight Verdict|Uyumluluk Kararı");
+    const badgeCls =
+      r.overall === "BLOCKED"
+        ? "badge badge-blocker"
+        : r.overall === "WARN"
+          ? "badge badge-warn"
+          : "badge badge-pass";
+    el(out, "span", r.overall, badgeCls);
+    el(
+      out,
+      "strong",
+      r.counts.blocker +
+        " BLOCKER · " +
+        r.counts.warn +
+        " WARN · " +
+        r.counts.pass +
+        " PASS",
+    );
+    note(
+      out,
+      "maxFeePerGas: " +
+        r.input.maxFeeGwei +
+        " Gwei (" +
+        r.maxFeeWei +
+        " wei). Deterministic rule check against Arc Mainnet production pitfalls.|maxFeePerGas: " +
+        r.input.maxFeeGwei +
+        " Gwei (" +
+        r.maxFeeWei +
+        " wei). Gerçek Arc Mainnet üretim tuzaklarına karşı deterministik kural denetimi.",
+    );
+
+    const listBox = el(checksWrap, "section", undefined, "card-box");
+    tag(listBox, "Deterministic Rule Engine Results|Deterministik Kural Motoru Sonuçları");
+    heading(listBox, "Arc Mainnet compatibility findings|Arc Mainnet uyumluluk bulguları");
+    for (const c of r.checks) {
+      const card = el(listBox, "div", undefined, "check-card");
+      const head = el(card, "div", undefined, "line");
+      el(head, "b", c.id + " · " + L(c.title));
+      const bCls =
+        c.status === "BLOCKER"
+          ? "badge badge-blocker"
+          : c.status === "WARN"
+            ? "badge badge-warn"
+            : "badge badge-pass";
+      el(head, "span", c.status, bCls);
+      el(card, "p", L(c.detail));
+      el(card, "p", L("Action: |Öneri: ") + L(c.fix));
+    }
+  }
+  recalc();
 }
 render();
