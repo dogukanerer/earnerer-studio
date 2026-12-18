@@ -294,6 +294,8 @@ def validate(d, allow_legacy=False):
     check(d['attribution'] in valid_attrs)
     for when, k, a, b in d['changes']:
         check(instant(when) <= t and re.fullmatch('[a-z0-9_-]{1,100}', k) and a != b and {a, b} <= {None, 'live', 'announced', 'deployed'})
+        if not allow_legacy:
+            check(not is_excluded(k))
 
 def refresh(prev, sha, base=None):
     base = base or terms(sha)
@@ -315,6 +317,7 @@ def refresh(prev, sha, base=None):
     old = prev.get('items', {})
     events = []
     for k in sorted(set(old) | set(items)):
+        if is_excluded(k): continue
         a, b = old.get(k, {}).get('status'), items.get(k, {}).get('status')
         if a != b and old and (k in old or prev.get('schema') == 5):
             events.append([t, k, a, b])
@@ -333,7 +336,7 @@ def refresh(prev, sha, base=None):
         numbers=num,
         daily=hist,
         attribution=attribution(sha, t, updated, num, hist),
-        changes=(events + [e for e in prev.get('changes', []) if e[0] >= cutoff])[:2000],
+        changes=(events + [e for e in prev.get('changes', []) if e[0] >= cutoff and not is_excluded(e[1])])[:2000],
     )
     validate(d)
     return d

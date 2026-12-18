@@ -256,6 +256,9 @@ class TestV6ArcEngineeringSuite(unittest.TestCase):
         self.assertTrue(changed)
         self.assertNotIn('coingecko', out['items'])
         self.assertNotIn('binance-wallet', out['items'])
+        self.assertEqual([e for e in out['changes'] if feed.is_excluded(e[1])], [])
+        self.assertNotIn(b'coingecko', json.dumps(out).lower().encode())
+        self.assertNotIn(b'binance-wallet', json.dumps(out).lower().encode())
         self.assertEqual(out['selected'], 118)
         feed.validate(out)
 
