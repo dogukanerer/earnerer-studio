@@ -736,3 +736,242 @@ button + .eyebrow,
     letter-spacing: -0.045em;
   }
 }
+@media print {
+  @page {
+    margin: 14mm;
+  }
+  :root {
+    --paper: #ffffff;
+    --ink: #000000;
+    --muted: #222222;
+    --line: #666666;
+    --blue: #000000;
+    --accent: #eeeeee;
+    --white: #ffffff;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 10.5pt;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #skip,
+  #nav,
+  .nav,
+  #lang,
+  #notice,
+  .sub,
+  main > .tools,
+  aside .tools,
+  article .tools,
+  .mast .tools,
+  footer button,
+  button,
+  [role="button"],
+  input[type="file"],
+  a[download] {
+    display: none !important;
+  }
+  header,
+  main,
+  footer {
+    max-width: none;
+    margin: 0;
+    padding-inline: 0;
+  }
+  header {
+    padding-block: 0 8pt;
+    margin-bottom: 10pt;
+    border-bottom: 1.5pt solid #000000;
+  }
+  .logo,
+  .logo b,
+  h1,
+  h2,
+  h3,
+  strong,
+  .eyebrow,
+  label,
+  .credit,
+  .suite-card p,
+  .contrib p {
+    color: #000000 !important;
+  }
+  h1 {
+    font-size: 20pt;
+    margin: 8pt 0 6pt;
+  }
+  h2 {
+    font-size: 14pt;
+    margin: 12pt 0 6pt;
+  }
+  h3 {
+    font-size: 12pt;
+    margin: 4pt 0;
+  }
+  h1,
+  h2,
+  h3,
+  .card-box > .eyebrow {
+    break-after: avoid;
+    page-break-after: avoid;
+  }
+  strong {
+    font-size: 15pt;
+    margin: 2pt 0 8pt;
+  }
+  .split {
+    display: block;
+    margin-top: 10pt;
+  }
+  .split > aside {
+    background: #ffffff;
+    border: 1pt solid #000000;
+    border-top: 2.5pt solid #000000;
+    padding: 10pt 12pt;
+    margin-top: 12pt;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8pt;
+  }
+  input,
+  select {
+    background: #ffffff;
+    color: #000000;
+    border: 0.75pt solid #444444;
+    min-height: auto;
+    padding: 4pt 6pt;
+    font-size: 9.5pt;
+  }
+  .baseline-bar,
+  .warn-box,
+  .blocker-box,
+  .suite-card,
+  .check-card,
+  .rights-row,
+  .table-wrap,
+  .bill-grid,
+  .strip,
+  .conv-out,
+  .ledger > div,
+  article,
+  .matrix tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .baseline-bar {
+    background: #ffffff;
+    border: 0.75pt solid #000000;
+    border-left: 3pt solid #000000;
+    color: #000000;
+    padding: 8pt 10pt;
+    margin: 8pt 0 12pt;
+    font-size: 9pt;
+  }
+  .baseline-bar b {
+    color: #000000;
+  }
+  .warn-box,
+  .blocker-box {
+    background: #ffffff;
+    color: #000000;
+    border: 0.75pt solid #000000;
+    border-left: 3pt solid #000000;
+    padding: 6pt 10pt;
+    font-size: 9.5pt;
+  }
+  .blocker-box {
+    border-width: 1.5pt;
+    border-left-width: 4pt;
+    font-weight: 700;
+  }
+  .badge,
+  .badge-pass,
+  .badge-warn,
+  .badge-blocker {
+    background: #ffffff;
+    color: #000000;
+    border: 1pt solid #000000;
+    padding: 2pt 6pt;
+  }
+  .badge-warn {
+    border-style: dashed;
+  }
+  .badge-blocker {
+    border-width: 1.75pt;
+    font-weight: 700;
+  }
+  .analysis {
+    margin-top: 14pt;
+  }
+  .card-box {
+    border-top: 1.5pt solid #000000;
+    padding: 10pt 0;
+  }
+  .check-card {
+    border-top: 0.75pt solid #444444;
+    padding: 8pt 0;
+  }
+  .suite-grid,
+  .bill-grid,
+  .strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10pt;
+  }
+  .suite-card {
+    background: #ffffff;
+    border: 1pt solid #000000;
+    border-top: 2pt solid #000000;
+    padding: 10pt;
+  }
+  .table-wrap {
+    overflow: visible;
+    margin: 8pt 0;
+  }
+  .matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 8.5pt;
+  }
+  .matrix thead {
+    display: table-header-group;
+  }
+  .matrix th,
+  .matrix td {
+    white-space: normal;
+    word-break: break-word;
+    padding: 4pt 6pt;
+    border: 0.5pt solid #444444;
+    color: #000000;
+    background: #ffffff;
+  }
+  .matrix thead th {
+    background: #f2f2f2;
+    color: #000000;
+    border-bottom: 1.5pt solid #000000;
+  }
+  .matrix td.base-cell {
+    background: #eaeaea;
+    color: #000000;
+    font-weight: 700;
+    border: 1pt solid #000000;
+  }
+  a:not(.logo) {
+    color: #000000;
+    line-height: inherit;
+    text-decoration: underline;
+  }
+  footer {
+    margin-top: 14pt;
+    padding-block: 8pt 0;
+    border-top: 1pt solid #000000;
+    font-size: 9pt;
+    color: #222222;
+  }
+}

@@ -6,6 +6,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
+import build as site_build
 import feed
 import reproduce as v6_reproduce
 import verify as site_verify
@@ -155,6 +156,60 @@ class TestV6ArcEngineeringSuite(unittest.TestCase):
         for item in res['xss']:
             self.assertTrue(item['usedFallback'], item)
             self.assertIsNone(item['state'], item)
+
+    def test_permalink_prototype_pollution_hardening(self):
+        res = run_node("""
+            const e = require('./engine.js');
+            const protoCases = [
+              '#gas?__proto__=polluted',
+              '#gas?txCount=250&__proto__=polluted',
+              '#gas?constructor=polluted',
+              '#gas?prototype=polluted',
+              '#gas?__proto__.polluted=1',
+              '#batch?__proto__=1&recipients=10',
+              '#batch?constructor=1',
+              '#batch?prototype=1',
+              '#preflight?__proto__=1&walletType=eoa',
+              '#preflight?constructor=1',
+              '#preflight?prototype=1',
+              '#workflow?__proto__=1&tasks=500',
+              '#workflow?constructor=1',
+              '#lab?prototype=1&tasks=500',
+              '#__proto__?txCount=10',
+              '#constructor?txCount=10',
+              '#prototype?txCount=10',
+            ];
+            const searchCases = [
+              '?view=__proto__&txCount=10',
+              '?view=gas&__proto__=polluted',
+              '?view=workflow&constructor=1',
+              '?view=batch&prototype=1',
+            ];
+            const results = [
+              ...protoCases.map(c => e.decodePermalink(c)),
+              ...searchCases.map(s => e.decodePermalink('', s)),
+            ];
+            const validGas = e.decodePermalink('#gas?txCount=250');
+            const validWf = e.decodePermalink('#workflow?tasks=500');
+            console.log(JSON.stringify({
+              results,
+              protoClean: Object.prototype.polluted === undefined && ({}).polluted === undefined,
+              gasNullProto: Object.getPrototypeOf(validGas.state) === null,
+              wfNullProto: Object.getPrototypeOf(validWf.state) === null,
+            }));
+        """)
+        self.assertTrue(res['protoClean'])
+        self.assertTrue(res['gasNullProto'])
+        self.assertTrue(res['wfNullProto'])
+        for item in res['results']:
+            self.assertTrue(item['usedFallback'], item)
+            self.assertIsNone(item['state'], item)
+
+    def test_compiled_site_contains_print_stylesheet(self):
+        site_build.build()
+        html = pathlib.Path('_site/index.html').read_text(encoding='utf-8')
+        self.assertIn('@media print', html)
+        self.assertIn('break-inside: avoid', html)
 
     def test_csv_formula_protection_preserves_negative_numbers(self):
         res = run_node("""
