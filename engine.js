@@ -1198,6 +1198,7 @@ function decodePermalink(rawHash, rawSearch = "") {
   if (cleanHash.length > 2048 || cleanSearch.length > 2048) {
     return { view: null, state: null, usedFallback: true, warningCode: "PERMALINK_TOO_LONG" };
   }
+  const protoKeys = new Set(["__proto__", "constructor", "prototype"]);
   let view = null;
   let query = "";
   if (cleanHash.startsWith("#")) {
@@ -1210,6 +1211,9 @@ function decodePermalink(rawHash, rawSearch = "") {
     const sp = new URLSearchParams(cleanSearch);
     if (!view && sp.get("view")) view = sp.get("view");
     query = cleanSearch.startsWith("?") ? cleanSearch.slice(1) : cleanSearch;
+  }
+  if (view && protoKeys.has(view)) {
+    return { view: null, state: null, usedFallback: true, warningCode: "PERMALINK_UNSAFE_PARAM" };
   }
   if (!query) {
     return { view, state: null, usedFallback: false, warningCode: null };
@@ -1224,7 +1228,13 @@ function decodePermalink(rawHash, rawSearch = "") {
   }
   const xssRe = /[<>"'`\\\x00-\x1f]|javascript:|data:|vbscript:|on\w+=/i;
   for (const [k, v] of entries) {
-    if (k.length > 40 || v.length > 64 || xssRe.test(k) || xssRe.test(v)) {
+    if (
+      k.length > 40 ||
+      v.length > 64 ||
+      protoKeys.has(k) ||
+      xssRe.test(k) ||
+      xssRe.test(v)
+    ) {
       return { view, state: null, usedFallback: true, warningCode: "PERMALINK_UNSAFE_PARAM" };
     }
   }
@@ -1235,17 +1245,17 @@ function decodePermalink(rawHash, rawSearch = "") {
   };
   try {
     if (view === "gas") {
-      const merged = { ...ARC_GAS_DEFAULTS };
+      const merged = Object.assign(Object.create(null), ARC_GAS_DEFAULTS);
       const allowed = new Set(Object.keys(ARC_GAS_DEFAULTS));
       for (const [k, v] of entries) {
-        requireValid(allowed.has(k));
+        requireValid(!protoKeys.has(k) && allowed.has(k));
         merged[k] = v;
       }
       gasEnvelope(merged);
       return { view, state: merged, usedFallback: false, warningCode: null };
     }
     if (view === "batch") {
-      const merged = { ...ARC_BATCH_DEFAULTS };
+      const merged = Object.assign(Object.create(null), ARC_BATCH_DEFAULTS);
       const allowed = new Set(Object.keys(ARC_BATCH_DEFAULTS));
       const intKeys = new Set([
         "recipients",
@@ -1258,7 +1268,7 @@ function decodePermalink(rawHash, rawSearch = "") {
         "failedRecipients",
       ]);
       for (const [k, v] of entries) {
-        requireValid(allowed.has(k));
+        requireValid(!protoKeys.has(k) && allowed.has(k));
         if (k === "includeMemo" || k === "allowFailure") merged[k] = parseBool(v);
         else if (intKeys.has(k)) {
           requireValid(/^\d{1,12}$/.test(v));
@@ -1269,7 +1279,7 @@ function decodePermalink(rawHash, rawSearch = "") {
       return { view, state: merged, usedFallback: false, warningCode: null };
     }
     if (view === "preflight") {
-      const merged = { ...ARC_PREFLIGHT_DEFAULTS };
+      const merged = Object.assign(Object.create(null), ARC_PREFLIGHT_DEFAULTS);
       const allowed = new Set(Object.keys(ARC_PREFLIGHT_DEFAULTS));
       const boolKeys = new Set([
         "usesMemo",
@@ -1278,7 +1288,7 @@ function decodePermalink(rawHash, rawSearch = "") {
         "assumesWusdcOrEth",
       ]);
       for (const [k, v] of entries) {
-        requireValid(allowed.has(k));
+        requireValid(!protoKeys.has(k) && allowed.has(k));
         merged[k] = boolKeys.has(k) ? parseBool(v) : v;
       }
       preflightAudit(merged);
@@ -1286,9 +1296,9 @@ function decodePermalink(rawHash, rawSearch = "") {
     }
     if (view === "workflow" || view === "lab") {
       const allowed = new Set(["tasks", "fixed", "sale", "retry", "fee", "budget", "processing"]);
-      const patch = {};
+      const patch = Object.create(null);
       for (const [k, v] of entries) {
-        requireValid(allowed.has(k));
+        requireValid(!protoKeys.has(k) && allowed.has(k));
         requireValid(/^\d{1,12}(?:\.\d{1,8})?$/.test(v));
         const n = Number(v);
         requireValid(Number.isFinite(n));
